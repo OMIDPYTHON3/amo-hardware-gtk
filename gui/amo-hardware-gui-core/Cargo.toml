@@ -1,0 +1,16 @@
+[package]
+name = "amo-hardware-gui-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "GTK-independent core of the amo-hardware GNOME monitor: widgets, themes, profiles, charts, alerts and IPC"
+license = "MIT"
+
+[dependencies]
+amo-hardware = { path = "../.." }
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

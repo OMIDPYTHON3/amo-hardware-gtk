@@ -1,0 +1,41 @@
+name: GUI CI
+
+on:
+  push:
+    paths:
+      - "gui/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/gui.yml"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  gui:
+    name: gui (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Install GTK4 and Libadwaita development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --check
+      - name: Core tests (no GTK needed)
+        run: cargo test -p amo-hardware-gui-core
+      - name: Engine tests
+        run: cargo test -p amo-hardware
+      - name: Build GUI
+        run: cargo build -p amo-hardware-gui
+      - name: Clippy
+        run: cargo clippy -p amo-hardware-gui -- -D warnings

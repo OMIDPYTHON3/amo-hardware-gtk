@@ -1,0 +1,18 @@
+[package]
+name = "amo-hardware-gui"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "GTK4 / Libadwaita hardware monitor powered by the amo-hardware engine"
+license = "MIT"
+
+[[bin]]
+name = "amo-hardware-gui"
+path = "src/main.rs"
+
+[dependencies]
+amo-hardware = { path = "../.." }
+amo-hardware-gui-core = { path = "../amo-hardware-gui-core" }
+gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }
+adw = { package = "libadwaita", version = "0.7" }
+cairo-rs = "0.20"

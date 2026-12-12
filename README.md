@@ -81,6 +81,24 @@ fn main() -> amo_hardware::Result<()> {
 }
 ```
 
+## GNOME monitor application
+
+The `gui/` workspace members add a full GTK4 / Libadwaita desktop application:
+
+- customizable dashboard with freely movable, resizable, duplicable widgets;
+- 28 visualization types (line, smooth line, area, stacked area, bar variants,
+  gauges, donut/pie, heatmap, histogram, sparkline, tables, per-core and
+  per-interface views, ...);
+- 18 built-in themes plus a custom theme editor with safe GTK CSS generation;
+- multiple dashboards and profiles, persisted as TOML;
+- normal, floating-widget and compact-panel window modes, frameless,
+  transparent, pinned layout and click-through;
+- native desktop notifications with thresholds and cooldowns;
+- a GNOME Shell panel extension connected over a local Unix socket.
+
+Hardware data flows from the engine to the UI as native Rust structs: there is
+no JSON or serialization layer anywhere. See [BUILD.md](BUILD.md) to build it.
+
 ## CLI
 
 A thin text front-end ships as `amo-hardware`:
@@ -121,6 +139,11 @@ libraries.
 - [ARCHITECTURE.md](ARCHITECTURE.md) – how the engine is built
 - [HARDWARE_SUPPORT.md](HARDWARE_SUPPORT.md) – honest capability matrix
 - [API.md](API.md) – public native Rust API
+- [GUI_ARCHITECTURE.md](GUI_ARCHITECTURE.md) – GTK application architecture
+- [WIDGETS.md](WIDGETS.md) – widget system and visualizations
+- [THEMES.md](THEMES.md) – themes and appearance customization
+- [GNOME_INTEGRATION.md](GNOME_INTEGRATION.md) – Shell extension and IPC
+- [BUILD.md](BUILD.md) – dependencies and build instructions
 - [SECURITY.md](SECURITY.md) – read-only guarantees and threat model
 - [CONTRIBUTING.md](CONTRIBUTING.md) – development workflow
 

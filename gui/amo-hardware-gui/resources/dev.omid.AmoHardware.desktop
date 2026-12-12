@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=amo-hardware Monitor
+Comment=Read-only Linux hardware monitor
+Exec=amo-hardware-gui
+Icon=dev.omid.AmoHardware
+Terminal=false
+Type=Application
+Categories=System;Monitor;
+Keywords=hardware;monitor;cpu;gpu;memory;sensors;
+StartupNotify=true

@@ -1,0 +1,8 @@
+{
+  "uuid": "amo-hardware@omid.dev",
+  "name": "amo-hardware Monitor",
+  "description": "Panel indicator for the amo-hardware GNOME hardware monitor: CPU, memory and temperature at a glance, with quick dashboard controls.",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "url": "https://github.com/OMIDPYTHON3/amo-hardware-gtk",
+  "version": 1
+}
