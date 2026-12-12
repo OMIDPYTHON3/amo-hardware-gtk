@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "amo-hardware"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "libc",
  "nvml-wrapper",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "amo-hardware-gui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "amo-hardware",
  "amo-hardware-gui-core",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "amo-hardware-gui-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "amo-hardware",
  "serde",

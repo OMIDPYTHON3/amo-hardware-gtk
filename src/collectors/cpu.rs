@@ -2,13 +2,12 @@
 //! NUMA, hwmon temperatures and RAPL power limits.
 
 use crate::backends::hwmon;
-use crate::collectors::{
-    opt_metric, read_metric_u64, utilization, CpuTime, Ctx, EnergySample, ThrottleCounters,
-};
+use crate::backends::rapl::{self, RaplDomainKind};
+use crate::collectors::{opt_metric, read_metric_u64, utilization, CpuTime, Ctx, ThrottleCounters};
 use crate::fs::ReadOnlyRoot;
 use crate::models::cpu::{
     khz_to_mhz, CoreTelemetry, CpuCache, CpuCore, CpuInventory, CpuTelemetry, NumaNode,
-    ThrottlingInfo,
+    RaplDomainReading, RaplTelemetry, ThrottlingInfo,
 };
 use crate::models::metric::{MeasurementType, Metric, Source, Unit};
 use crate::util::parsers::{
@@ -16,7 +15,7 @@ use crate::util::parsers::{
 };
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Collect static CPU information.
 pub fn collect_inventory(ctx: &Ctx) -> CpuInventory {
@@ -238,7 +237,6 @@ pub fn collect_inventory(ctx: &Ctx) -> CpuInventory {
 /// Collect live CPU telemetry.
 pub fn collect_telemetry(ctx: &Ctx) -> CpuTelemetry {
     let fs = ctx.fs;
-    let now = Instant::now();
     let times = read_proc_stat(
         &fs.read_string_opt(&fs.proc_path("stat"))
             .unwrap_or_default(),
@@ -359,7 +357,14 @@ pub fn collect_telemetry(ctx: &Ctx) -> CpuTelemetry {
         .package
         .map(|t| Metric::supported(t, Unit::Celsius, Source::sysfs("/sys/class/hwmon")))
         .unwrap_or_else(|| Metric::unsupported(Unit::Celsius, Source::sysfs("/sys/class/hwmon")));
-    let package_power = read_package_power(ctx, now);
+    let rapl = collect_rapl(ctx);
+    // Package power is the primary CPU power metric; hwmon is only a fallback
+    // when RAPL is not available.
+    let package_power = if rapl.package.value.is_some() {
+        rapl.package.clone()
+    } else {
+        hwmon_package_power(ctx)
+    };
     let (pl1, pl2) = read_power_limits(ctx);
     let voltage = read_cpu_voltage(ctx)
         .map(|v| Metric::supported(v, Unit::Volts, Source::sysfs("/sys/class/hwmon")))
@@ -387,6 +392,7 @@ pub fn collect_telemetry(ctx: &Ctx) -> CpuTelemetry {
         package_power,
         pl1,
         pl2,
+        rapl,
         voltage,
         throttling,
         context_switches: stat_value("ctxt"),
@@ -806,8 +812,43 @@ fn read_cpu_voltage(ctx: &Ctx) -> Option<f64> {
     None
 }
 
-fn read_package_power(ctx: &Ctx, now: Instant) -> Metric<f64> {
-    // Direct hwmon power reading first (instantaneous).
+/// Build RAPL telemetry from the shared per-snapshot sample.
+fn collect_rapl(ctx: &Ctx) -> RaplTelemetry {
+    let readings = ctx.rapl_readings();
+    if readings.is_empty() {
+        return RaplTelemetry::empty();
+    }
+    let fallback = Source::sysfs("/sys/class/powercap");
+    let pick = |kind: &RaplDomainKind| -> Metric<f64> {
+        rapl::find(&readings, kind)
+            .map(|r| r.power.clone())
+            .unwrap_or_else(|| Metric::unsupported(Unit::Watts, fallback.clone()))
+    };
+    let package = rapl::package(&readings)
+        .map(|r| r.power.clone())
+        .unwrap_or_else(|| Metric::unsupported(Unit::Watts, fallback.clone()));
+    RaplTelemetry {
+        package,
+        core: pick(&RaplDomainKind::Core),
+        uncore: pick(&RaplDomainKind::Uncore),
+        dram: pick(&RaplDomainKind::Dram),
+        psys: pick(&RaplDomainKind::Psys),
+        domains: readings
+            .iter()
+            .map(|r| RaplDomainReading {
+                id: r.id.clone(),
+                name: r.name.clone(),
+                category: r.kind.category().to_string(),
+                power: r.power.clone(),
+                energy: r.energy.clone(),
+                interval_us: r.interval_us,
+            })
+            .collect(),
+    }
+}
+
+/// Direct hwmon power reading (fallback when RAPL is unavailable).
+fn hwmon_package_power(ctx: &Ctx) -> Metric<f64> {
     for chip in cpu_hwmon_chips(ctx) {
         for input in hwmon::inputs(ctx.fs, &chip) {
             if input.kind == hwmon::InputKind::Power {
@@ -821,67 +862,11 @@ fn read_package_power(ctx: &Ctx, now: Instant) -> Metric<f64> {
             }
         }
     }
-    // RAPL energy counter delta.
-    let Some(dir) = rapl_package_dir(ctx) else {
-        return Metric::unsupported(Unit::Watts, Source::sysfs("/sys/class/powercap"));
-    };
-    let Some(energy) = ctx.fs.read_u64(&dir.join("energy_uj")) else {
-        return Metric::unsupported(
-            Unit::Watts,
-            Source::sysfs(dir.join("energy_uj").display().to_string()),
-        );
-    };
-    let max = ctx
-        .fs
-        .read_u64(&dir.join("max_energy_range_uj"))
-        .unwrap_or(u64::MAX);
-    let prev = ctx.state.energy("cpu.package");
-    ctx.state.set_energy(
-        "cpu.package",
-        EnergySample {
-            energy_uj: energy,
-            at: now,
-        },
-    );
-    let Some(prev) = prev else {
-        return Metric::unavailable(
-            Unit::Watts,
-            Source::sysfs(dir.join("energy_uj").display().to_string()),
-        )
-        .with_measurement(MeasurementType::Rate);
-    };
-    let elapsed = now.duration_since(prev.at).as_secs_f64();
-    if elapsed <= 0.0 {
-        return Metric::unavailable(
-            Unit::Watts,
-            Source::sysfs(dir.join("energy_uj").display().to_string()),
-        );
-    }
-    let delta = if energy >= prev.energy_uj {
-        energy - prev.energy_uj
-    } else {
-        max.saturating_sub(prev.energy_uj).saturating_add(energy)
-    };
-    Metric::supported(
-        delta as f64 / 1_000_000.0 / elapsed,
-        Unit::Watts,
-        Source::derived("RAPL energy delta"),
-    )
-    .with_measurement(MeasurementType::Rate)
-}
-
-fn rapl_package_dir(ctx: &Ctx) -> Option<std::path::PathBuf> {
-    for dir in ctx.fs.read_dir_opt(&ctx.fs.sys_path("class/powercap")) {
-        let name = ctx.fs.read_trimmed(&dir.join("name")).unwrap_or_default();
-        if name == "package-0" {
-            return Some(dir);
-        }
-    }
-    None
+    Metric::unsupported(Unit::Watts, Source::sysfs("/sys/class/hwmon"))
 }
 
 fn read_power_limits(ctx: &Ctx) -> (Metric<f64>, Metric<f64>) {
-    let Some(dir) = rapl_package_dir(ctx) else {
+    let Some(dir) = rapl::package_path(ctx.fs, 0) else {
         let src = Source::sysfs("/sys/class/powercap");
         return (
             Metric::unsupported(Unit::Watts, src.clone()),

@@ -13,6 +13,7 @@ pub mod sensors;
 pub mod storage;
 pub mod system;
 
+use crate::backends::rapl::{self, RaplCounter, RaplReading};
 use crate::exec::ExternalTools;
 use crate::fs::ReadOnlyRoot;
 use crate::models::inventory::BackendError;
@@ -21,6 +22,7 @@ use crate::util::parsers::{parse_f64, parse_u64};
 use crate::util::time::Timestamp;
 use crate::vendor::pci::PciNames;
 use crate::vendor::usb::UsbNames;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -80,6 +82,8 @@ pub struct Ctx<'a> {
     pub state: &'a CollectorState,
     /// Optional TCP latency / loss probe configuration.
     pub probe: Option<&'a crate::collectors::network::NetworkProbeConfig>,
+    /// Per-snapshot RAPL cache shared by the CPU and power collectors.
+    rapl_cache: RefCell<Option<Vec<RaplReading>>>,
 }
 
 impl<'a> Ctx<'a> {
@@ -103,6 +107,49 @@ impl<'a> Ctx<'a> {
     pub fn probe(&self) -> Option<&crate::collectors::network::NetworkProbeConfig> {
         self.probe
     }
+
+    /// Build a context for tests and custom collectors.
+    pub fn new(
+        fs: &'a ReadOnlyRoot,
+        tools: &'a ExternalTools,
+        pci_names: Option<&'a PciNames>,
+        usb_names: Option<&'a UsbNames>,
+        timestamp: Timestamp,
+        state: &'a CollectorState,
+        probe: Option<&'a crate::collectors::network::NetworkProbeConfig>,
+    ) -> Self {
+        Ctx {
+            fs,
+            tools,
+            pci_names,
+            usb_names,
+            timestamp,
+            state,
+            probe,
+            rapl_cache: RefCell::new(None),
+        }
+    }
+
+    /// RAPL readings for this snapshot.
+    ///
+    /// The counters are read once and cached so the CPU and power collectors
+    /// see the same sample (reading twice would produce a near-zero delta for
+    /// the second caller).
+    pub fn rapl_readings(&self) -> Vec<RaplReading> {
+        if let Some(cached) = self.rapl_cache.borrow().as_ref() {
+            return cached.clone();
+        }
+        let now = Instant::now();
+        let domains = rapl::discover(self.fs);
+        let readings = if domains.is_empty() {
+            Vec::new()
+        } else {
+            self.state
+                .rapl_sample(|counters| rapl::sample(self.fs, &domains, counters, now))
+        };
+        *self.rapl_cache.borrow_mut() = Some(readings.clone());
+        readings
+    }
 }
 
 /// Per-collector sampling state used to derive rates and utilization.
@@ -111,7 +158,7 @@ pub struct CollectorState {
     cpu_times: Mutex<Option<Vec<CpuTime>>>,
     storage_io: Mutex<HashMap<String, IoCounters>>,
     network: Mutex<HashMap<String, NetCounters>>,
-    energy: Mutex<HashMap<String, EnergySample>>,
+    rapl: Mutex<HashMap<String, RaplCounter>>,
     throttle: Mutex<Option<ThrottleCounters>>,
 }
 
@@ -151,14 +198,10 @@ impl CollectorState {
         lock(&self.network).insert(name.to_string(), counters);
     }
 
-    /// Previous energy sample for a powercap domain.
-    pub fn energy(&self, name: &str) -> Option<EnergySample> {
-        lock(&self.energy).get(name).copied()
-    }
-
-    /// Store an energy sample.
-    pub fn set_energy(&self, name: &str, sample: EnergySample) {
-        lock(&self.energy).insert(name.to_string(), sample);
+    /// Access the RAPL previous-counter map.
+    pub fn rapl_sample<R>(&self, f: impl FnOnce(&mut HashMap<String, RaplCounter>) -> R) -> R {
+        let mut guard = lock(&self.rapl);
+        f(&mut guard)
     }
 
     /// Previous throttling counters.
@@ -220,15 +263,6 @@ pub struct NetCounters {
     /// Transmitted packets.
     pub tx_packets: u64,
     /// Wall-clock instant of the sample.
-    pub at: Instant,
-}
-
-/// Energy counter snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EnergySample {
-    /// Energy in microjoules.
-    pub energy_uj: u64,
-    /// Wall-clock instant.
     pub at: Instant,
 }
 

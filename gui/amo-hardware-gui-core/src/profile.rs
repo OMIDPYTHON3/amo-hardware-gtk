@@ -586,7 +586,6 @@ pub fn builtin_profiles() -> Vec<Profile> {
         274,
         180,
     );
-    let mut core_y = 416;
     for core in 0..4u32 {
         put(
             &mut d,
@@ -594,15 +593,56 @@ pub fn builtin_profiles() -> Vec<Profile> {
             VisualizationKind::PerCoreGraphs,
             &format!("Core {core}"),
             (core as i32 % 4) * 275,
-            core_y,
+            416,
             270,
             170,
         );
-        core_y += 0;
     }
+    // RAPL domains are independent (overlapping) measurements, shown as such.
+    put(
+        &mut d,
+        MetricId::new("cpu.power.package"),
+        VisualizationKind::Bar,
+        "Package Power",
+        0,
+        594,
+        270,
+        150,
+    );
+    put(
+        &mut d,
+        MetricId::new("cpu.power.core"),
+        VisualizationKind::StatCard,
+        "Core Power",
+        275,
+        594,
+        270,
+        150,
+    );
+    put(
+        &mut d,
+        MetricId::new("cpu.power.uncore"),
+        VisualizationKind::StatCard,
+        "Uncore Power",
+        550,
+        594,
+        270,
+        150,
+    );
+    put(
+        &mut d,
+        MetricId::new("cpu.power.dram"),
+        VisualizationKind::StatCard,
+        "DRAM Power",
+        825,
+        594,
+        275,
+        150,
+    );
+    d.canvas_height = 760;
     out.push(profile(
         "CPU Focus",
-        "Aggregate, frequency, power limits and per-core usage.",
+        "Aggregate, frequency, power limits, RAPL domains and per-core usage.",
         d,
     ));
 

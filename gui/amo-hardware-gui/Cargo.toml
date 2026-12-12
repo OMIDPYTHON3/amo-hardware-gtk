@@ -1,6 +1,6 @@
 [package]
 name = "amo-hardware-gui"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.85"
 description = "GTK4 / Libadwaita hardware monitor powered by the amo-hardware engine"

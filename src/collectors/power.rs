@@ -1,12 +1,11 @@
 //! Power collector: power supplies, batteries, AC adapters and RAPL domains.
 
-use crate::collectors::{read_metric_string, read_metric_u64, Ctx, EnergySample};
-use crate::models::metric::{MeasurementType, Metric, Source, Unit};
+use crate::collectors::{read_metric_string, read_metric_u64, Ctx};
+use crate::models::metric::{Metric, Source, Unit};
 use crate::models::power::{
     PowerCapDomainInfo, PowerCapReading, PowerInventory, PowerSupplyInfo, PowerSupplyKind,
     PowerSupplyReading, PowerTelemetry,
 };
-use std::time::Instant;
 
 /// Collect static power hardware information.
 pub fn collect_inventory(ctx: &Ctx) -> PowerInventory {
@@ -53,7 +52,6 @@ pub fn collect_inventory(ctx: &Ctx) -> PowerInventory {
 /// Collect live power telemetry.
 pub fn collect_telemetry(ctx: &Ctx) -> PowerTelemetry {
     let fs = ctx.fs;
-    let now = Instant::now();
     let supplies = fs
         .read_dir_opt(&fs.sys_path("class/power_supply"))
         .into_iter()
@@ -149,65 +147,19 @@ pub fn collect_telemetry(ctx: &Ctx) -> PowerTelemetry {
         })
         .collect();
 
-    let domains = fs
-        .read_dir_opt(&fs.sys_path("class/powercap"))
+    // RAPL domains come from the shared per-snapshot sample so the CPU and
+    // power collectors never read the same counter twice.
+    let domains = ctx
+        .rapl_readings()
         .into_iter()
-        .filter_map(|dir| {
-            let name = fs.read_trimmed(&dir.join("name"))?;
-            let energy = read_metric_u64(
-                fs,
-                &dir.join("energy_uj"),
-                Unit::Joules,
-                Source::sysfs(dir.join("energy_uj").display().to_string()),
-            )
-            .with_measurement(MeasurementType::Counter);
+        .map(|reading| {
+            let dir = reading.path.clone();
             let max_energy_range = read_metric_u64(
                 fs,
                 &dir.join("max_energy_range_uj"),
-                Unit::Joules,
+                Unit::Microjoules,
                 Source::sysfs(dir.join("max_energy_range_uj").display().to_string()),
             );
-            let power = match energy.value {
-                Some(value) => {
-                    let prev = ctx.state.energy(&name);
-                    ctx.state.set_energy(
-                        &name,
-                        EnergySample {
-                            energy_uj: value,
-                            at: now,
-                        },
-                    );
-                    match prev {
-                        Some(prev) => {
-                            let elapsed = now.duration_since(prev.at).as_secs_f64();
-                            let max = max_energy_range.value.unwrap_or(u64::MAX);
-                            let delta = if value >= prev.energy_uj {
-                                value - prev.energy_uj
-                            } else {
-                                max.saturating_sub(prev.energy_uj).saturating_add(value)
-                            };
-                            if elapsed > 0.0 {
-                                Metric::supported(
-                                    delta as f64 / 1_000_000.0 / elapsed,
-                                    Unit::Watts,
-                                    Source::derived("powercap energy delta"),
-                                )
-                                .with_measurement(MeasurementType::Rate)
-                            } else {
-                                Metric::unavailable(
-                                    Unit::Watts,
-                                    Source::derived("powercap energy delta"),
-                                )
-                            }
-                        }
-                        None => Metric::unavailable(
-                            Unit::Watts,
-                            Source::derived("powercap energy delta"),
-                        ),
-                    }
-                }
-                None => Metric::unsupported(Unit::Watts, Source::derived("powercap energy delta")),
-            };
             let limit = |n: u32| {
                 read_metric_u64(
                     fs,
@@ -228,15 +180,15 @@ pub fn collect_telemetry(ctx: &Ctx) -> PowerTelemetry {
                 Source::sysfs(dir.join("constraint_0_max_power_uw").display().to_string()),
             )
             .map(|uw| uw as f64 / 1_000_000.0);
-            Some(PowerCapReading {
-                name,
-                energy,
+            PowerCapReading {
+                name: reading.name,
+                energy: reading.energy,
                 max_energy_range,
-                power,
+                power: reading.power,
                 limit_0: limit(0),
                 limit_1: limit(1),
                 max_limit_0,
-            })
+            }
         })
         .collect();
 

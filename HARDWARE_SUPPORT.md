@@ -31,7 +31,8 @@ hardware. This is stated honestly rather than claiming full hardware support.
 | Per-core utilization | ✅ | `/proc/stat` deltas |
 | Per-core frequency | ✅ | cpufreq / cpuinfo |
 | Temperature (package and per-core when labelled) | ✅ | hwmon `coretemp`, `k10temp`, `zenpower`, `cpu_thermal`; thermal zones |
-| Package power | 🟡 | hwmon `power*_input`, or RAPL energy delta (needs a second sample) |
+| Package / core / uncore / DRAM power | ✅ | RAPL powercap energy deltas: average power over the sampling interval, exposed independently (never summed); hwmon `power*_input` as fallback |
+| RAPL domain discovery, rollover, permissions | ✅ | `/sys/class/powercap/*/{name,energy_uj,max_energy_range_uj}` with explicit availability per domain |
 | PL1 / PL2 power limits | ✅ | `/sys/class/powercap/intel-rapl:0/constraint_*_power_limit_uw` |
 | Voltage | 🟡 | Only when hwmon exposes a labelled CPU rail (`Vcore`, ...) |
 | Throttling counters, turbo state, governor, EPP | ✅ | `thermal_throttle`, `cpufreq`, `intel_pstate` |

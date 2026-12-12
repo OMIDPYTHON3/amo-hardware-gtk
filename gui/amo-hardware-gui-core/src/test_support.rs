@@ -1,6 +1,6 @@
 //! Shared snapshot builders for unit tests (compiled only under `cfg(test)`).
 
-use amo_hardware::models::cpu::{CoreTelemetry, CpuTelemetry, ThrottlingInfo};
+use amo_hardware::models::cpu::{CoreTelemetry, CpuTelemetry, RaplTelemetry, ThrottlingInfo};
 use amo_hardware::models::gpu::GpuTelemetry;
 use amo_hardware::models::ids::GpuVendor;
 use amo_hardware::models::memory::MemoryTelemetry;
@@ -42,6 +42,7 @@ pub fn blank_snapshot() -> Snapshot {
             package_power: f(Unit::Watts),
             pl1: f(Unit::Watts),
             pl2: f(Unit::Watts),
+            rapl: RaplTelemetry::empty(),
             voltage: f(Unit::Volts),
             throttling: ThrottlingInfo {
                 thermal_events: u(Unit::Count),

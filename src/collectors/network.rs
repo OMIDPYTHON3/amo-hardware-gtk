@@ -564,15 +564,15 @@ mod tests {
         tools: &'a ExternalTools,
         state: &'a CollectorState,
     ) -> Ctx<'a> {
-        Ctx {
+        Ctx::new(
             fs,
             tools,
-            pci_names: None,
-            usb_names: None,
-            timestamp: Timestamp::from_unix_ms(0),
+            None,
+            None,
+            Timestamp::from_unix_ms(0),
             state,
-            probe: None,
-        }
+            None,
+        )
     }
 
     #[test]

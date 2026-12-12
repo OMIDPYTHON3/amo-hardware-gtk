@@ -160,15 +160,15 @@ impl EngineInner {
 
     fn ctx(&self, timestamp: Timestamp) -> Ctx<'_> {
         let names = self.names();
-        Ctx {
-            fs: &self.fs,
-            tools: &self.tools,
-            pci_names: names.pci.as_ref(),
-            usb_names: names.usb.as_ref(),
+        Ctx::new(
+            &self.fs,
+            &self.tools,
+            names.pci.as_ref(),
+            names.usb.as_ref(),
             timestamp,
-            state: &self.state,
-            probe: self.config.network_probe.as_ref(),
-        }
+            &self.state,
+            self.config.network_probe.as_ref(),
+        )
     }
 
     fn cache_fresh(&self, cached: &CachedInventory) -> bool {

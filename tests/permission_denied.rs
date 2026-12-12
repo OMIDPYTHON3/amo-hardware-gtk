@@ -25,6 +25,13 @@ fn build_restricted() -> Fixture {
     f.private_file("sys/class/hwmon/hwmon0/temp1_input", "42000");
     f.file("sys/class/hwmon/hwmon0/temp1_label", "Package id 0");
     f.private_file("sys/firmware/dmi/tables/DMI", smbios_table());
+    f.dir("sys/class/powercap/intel-rapl:0");
+    f.file("sys/class/powercap/intel-rapl:0/name", "package-0");
+    f.private_file("sys/class/powercap/intel-rapl:0/energy_uj", "1000000");
+    f.file(
+        "sys/class/powercap/intel-rapl:0/max_energy_range_uj",
+        "262143328850",
+    );
     f.file(
         "sys/firmware/dmi/tables/smbios_entry_point",
         smbios_entry_point(3, 4),
@@ -62,6 +69,12 @@ fn normal_mode_reports_permission_denied() {
 
     // The raw SMBIOS table is root-only: DIMM details are not available.
     assert!(inventory.motherboard.smbios.is_none());
+
+    // RAPL energy counters are root-only: the power metric says so instead of
+    // pretending the domain is unsupported.
+    let rapl = &snapshot.cpu.rapl;
+    assert_eq!(rapl.package.availability, Availability::PermissionDenied);
+    assert_eq!(rapl.package.value, None);
 
     // Interfaces that simply do not exist are reported as absent, and the
     // corresponding hardware lists stay empty instead of inventing devices.

@@ -221,6 +221,16 @@ flags\t\t: fpu vme msr sse sse2
     f.file(format!("{rapl}/constraint_0_max_power_uw"), "95000000");
     f.file(format!("{rapl}/constraint_0_name"), "long_term");
     f.file(format!("{rapl}/constraint_1_name"), "short_term");
+    for (id, name, energy) in [
+        ("intel-rapl:0:0", "core", "300000"),
+        ("intel-rapl:0:1", "uncore", "100000"),
+        ("intel-rapl:0:2", "dram", "200000"),
+    ] {
+        let dir = format!("sys/class/powercap/{id}");
+        f.file(format!("{dir}/name"), name);
+        f.file(format!("{dir}/energy_uj"), energy);
+        f.file(format!("{dir}/max_energy_range_uj"), "262143328850");
+    }
     f.file("sys/class/power_supply/AC/type", "Mains");
     f.file("sys/class/power_supply/AC/online", "1");
 
@@ -547,7 +557,7 @@ fn full_desktop_discovery() {
     // Sensors / power
     assert_eq!(inventory.sensors.hwmon.len(), 2);
     assert_eq!(inventory.sensors.thermal_zones.len(), 1);
-    assert_eq!(inventory.power.domains.len(), 1);
+    assert_eq!(inventory.power.domains.len(), 4);
     assert_eq!(inventory.power.supplies.len(), 1);
 
     // GPU: NVIDIA card discovered through DRM (NVML is unavailable in CI).
@@ -591,6 +601,12 @@ fn desktop_telemetry_and_rates() {
         "proc/stat",
         "cpu  800 0 400 3600 200 0 0 0 0 0\ncpu0 200 0 100 900 50 0 0 0 0 0\ncpu1 200 0 100 900 50 0 0 0 0 0\ncpu2 200 0 100 900 50 0 0 0 0 0\ncpu3 200 0 100 900 50 0 0 0 0 0\n",
     );
+    // Advance the RAPL energy counters: package +5 J, core +1 J, uncore +0.2 J,
+    // dram +0.5 J. Subdomains overlap the package, so they must not be summed.
+    f.file("sys/class/powercap/intel-rapl:0/energy_uj", "6000000");
+    f.file("sys/class/powercap/intel-rapl:0:0/energy_uj", "1300000");
+    f.file("sys/class/powercap/intel-rapl:0:1/energy_uj", "300000");
+    f.file("sys/class/powercap/intel-rapl:0:2/energy_uj", "700000");
     let second = engine.collect().expect("second snapshot");
     assert!(
         second.cpu.usage.is_available(),
@@ -604,6 +620,33 @@ fn desktop_telemetry_and_rates() {
     let eth0 = second.network.iter().find(|n| n.name == "eth0").unwrap();
     assert_eq!(eth0.download_rate.availability, Availability::Supported);
     assert_eq!(eth0.download_rate.value, Some(0.0));
+    // RAPL domains are exposed independently with average-power semantics.
+    let rapl = &second.cpu.rapl;
+    assert_eq!(rapl.domains.len(), 4);
+    for (name, metric) in [
+        ("package", &rapl.package),
+        ("core", &rapl.core),
+        ("uncore", &rapl.uncore),
+        ("dram", &rapl.dram),
+    ] {
+        assert!(
+            metric.is_available(),
+            "{name} power should be available on the second sample"
+        );
+        assert_eq!(
+            metric.measurement,
+            amo_hardware::models::metric::MeasurementType::Average
+        );
+    }
+    // Package power is the primary CPU power metric.
+    assert_eq!(second.cpu.package_power.value, rapl.package.value);
+    // Never sum overlapping domains: package delta (5 J) != sum (1.7 J).
+    let sum = rapl.core.value.unwrap() + rapl.uncore.value.unwrap() + rapl.dram.value.unwrap();
+    assert!((rapl.package.value.unwrap() - sum).abs() > 0.5);
+    // The power page sees the same shared sample.
+    assert!(second.power.domains.iter().all(|d| d.power.is_available()));
+    assert_eq!(second.power.domains.len(), 4);
+
     let nvme = second.storage.iter().find(|s| s.name == "nvme0n1").unwrap();
     assert_eq!(nvme.read_iops.availability, Availability::Supported);
     // Latency is an average since boot and is available even on the first call.

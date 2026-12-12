@@ -41,6 +41,8 @@ pub enum Unit {
     Milliseconds,
     /// Energy in joules.
     Joules,
+    /// Energy in microjoules (raw RAPL counters).
+    Microjoules,
     /// Energy in watt-hours.
     WattHours,
     /// Charge in ampere-hours.
@@ -74,6 +76,7 @@ impl Unit {
             Unit::Seconds => "s",
             Unit::Milliseconds => "ms",
             Unit::Joules => "J",
+            Unit::Microjoules => "µJ",
             Unit::WattHours => "Wh",
             Unit::AmpereHours => "Ah",
             Unit::DecibelMilliwatt => "dBm",
@@ -152,6 +155,8 @@ pub enum MeasurementType {
     Static,
     /// A per-second rate derived from counters.
     Rate,
+    /// Average over a sampling interval (e.g. RAPL energy delta / elapsed).
+    Average,
     /// A latency / duration measurement.
     Latency,
 }

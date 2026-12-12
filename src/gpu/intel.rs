@@ -188,20 +188,17 @@ mod tests {
             compatible: vec![],
             model: None,
         };
-        assert_eq!(
-            current_frequency_mhz(
-                &Ctx {
-                    fs: &fs,
-                    tools: &crate::exec::ExternalTools::disabled(),
-                    pci_names: None,
-                    usb_names: None,
-                    timestamp: crate::util::time::Timestamp::from_unix_ms(0),
-                    state: &crate::collectors::CollectorState::new(),
-                    probe: None,
-                },
-                &card
-            ),
-            Some(650)
+        let tools = crate::exec::ExternalTools::disabled();
+        let state = crate::collectors::CollectorState::new();
+        let ctx = Ctx::new(
+            &fs,
+            &tools,
+            None,
+            None,
+            crate::util::time::Timestamp::from_unix_ms(0),
+            &state,
+            None,
         );
+        assert_eq!(current_frequency_mhz(&ctx, &card), Some(650));
     }
 }

@@ -1,6 +1,6 @@
 //! CPU inventory and telemetry models.
 
-use crate::models::metric::{Metric, Unit};
+use crate::models::metric::{Metric, Source, Unit};
 
 /// One cache level reported by the kernel.
 #[derive(Debug, Clone, PartialEq)]
@@ -133,6 +133,56 @@ pub struct CoreTelemetry {
     pub governor: Option<String>,
 }
 
+/// One RAPL power domain reading.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RaplDomainReading {
+    /// sysfs directory name (`intel-rapl:0:0`).
+    pub id: String,
+    /// Kernel domain name (`package-0`, `core`, ...).
+    pub name: String,
+    /// Category: `package`, `core`, `uncore`, `dram`, `psys` or `other`.
+    pub category: String,
+    /// Average power over the sampling interval.
+    pub power: Metric<f64>,
+    /// Raw energy counter (microjoules).
+    pub energy: Metric<u64>,
+    /// Sampling interval in microseconds when power was computed.
+    pub interval_us: Option<u64>,
+}
+
+/// RAPL power telemetry. Domains overlap, so they are exposed independently
+/// and never summed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RaplTelemetry {
+    /// Package power (primary CPU power metric).
+    pub package: Metric<f64>,
+    /// Core power.
+    pub core: Metric<f64>,
+    /// Uncore power.
+    pub uncore: Metric<f64>,
+    /// DRAM power.
+    pub dram: Metric<f64>,
+    /// Platform (psys) power.
+    pub psys: Metric<f64>,
+    /// Every discovered domain, independently.
+    pub domains: Vec<RaplDomainReading>,
+}
+
+impl RaplTelemetry {
+    /// No RAPL domains: every metric is explicitly unsupported.
+    pub fn empty() -> Self {
+        let source = Source::sysfs("/sys/class/powercap");
+        RaplTelemetry {
+            package: Metric::unsupported(Unit::Watts, source.clone()),
+            core: Metric::unsupported(Unit::Watts, source.clone()),
+            uncore: Metric::unsupported(Unit::Watts, source.clone()),
+            dram: Metric::unsupported(Unit::Watts, source.clone()),
+            psys: Metric::unsupported(Unit::Watts, source.clone()),
+            domains: Vec::new(),
+        }
+    }
+}
+
 /// Throttling / performance-state information.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThrottlingInfo {
@@ -169,6 +219,8 @@ pub struct CpuTelemetry {
     pub pl1: Metric<f64>,
     /// Power limit 2 (short term).
     pub pl2: Metric<f64>,
+    /// RAPL package / core / uncore / DRAM power.
+    pub rapl: RaplTelemetry,
     /// CPU voltage.
     pub voltage: Metric<f64>,
     /// Throttling state.
