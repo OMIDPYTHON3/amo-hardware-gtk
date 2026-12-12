@@ -64,6 +64,34 @@ type `r`. The extension supports GNOME Shell 45–49 (ESM extension format).
 | Traditional tray icon | Not available | GNOME has no tray; the extension is the supported mechanism. |
 | Extension ↔ app IPC | Supported | Unix socket in the runtime directory. |
 
+## Portal and D-Bus warnings
+
+On minimal sessions (containers, headless rigs, systems without a portal) GTK /
+Libadwaita may log:
+
+```text
+Cannot get portal org.freedesktop.portal.Desktop
+Cannot get portal org.freedesktop.portal.Inhibit
+DBus.Error.NameHasNoOwner
+```
+
+They come from the toolkit trying to reach the XDG desktop portal, not from
+amo-hardware (the project contains no portal calls). On a normal GNOME desktop
+`xdg-desktop-portal` and `xdg-desktop-portal-gnome` are already running; in a
+container they usually are not. If portal-backed features matter, install and
+start the portal services, otherwise the messages can be ignored. Missing
+portal services cannot crash the application.
+
+## Runtime dependencies
+
+- GTK 4.12 or newer (`gtk4` crate 0.9, feature `v4_12`).
+- Libadwaita 1.0 or newer (`libadwaita` crate 0.7; 1.4+ recommended).
+- A Wayland or X11 display server.
+
+The `AdwApplicationWindow` content must be set with
+`adw_application_window_set_content()` (`set_content` in Rust), never with
+`gtk_window_set_child()`; Libadwaita rejects the latter at runtime.
+
 ## metadata.json
 
 GNOME Shell requires `metadata.json` in the extension directory. It is the only

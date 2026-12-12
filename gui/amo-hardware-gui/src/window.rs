@@ -11,10 +11,10 @@ use crate::profiles_page::ProfilesPage;
 use crate::settings_page::SettingsPage;
 use crate::telemetry::{TelemetryConfig, TelemetryUpdate, TelemetryWorker};
 use crate::theme_gtk::ThemeApplier;
+use adw::prelude::*;
 use amo_hardware_gui_core::ipc::{socket_path, ClientCommand};
 use amo_hardware_gui_core::settings::WindowMode;
 use gtk::glib;
-use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -157,7 +157,7 @@ impl MainWindow {
         let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
         layout.append(&header);
         layout.append(&stack);
-        window.set_child(Some(&layout));
+        window.set_content(Some(&layout));
 
         let shared: SharedTelemetry = Arc::new(Mutex::new(None));
         let running = Rc::new(Cell::new(true));
